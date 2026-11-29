@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="theme-color" content="#1F5E43" />
-  <title>🍳 私房下厨助手 V4.2 · 380道实拍家常菜 + 免手语音</title>
+  <title>🍳 私房下厨助手 V4.3 · 380道实拍家常菜 + 免手语音</title>
   <style>
     :root {
       --bg-outer: #E8E4DC;
@@ -813,7 +813,7 @@
 <body>
   <div class="phone-shell">
     <header class="wx-header">
-      <div class="wx-title">🍳 私房下厨助手 <span class="badge badge-green">V4.2 · 380道</span></div>
+      <div class="wx-title">🍳 私房下厨助手 <span class="badge badge-green">V4.3 · 380道</span></div>
       <div class="kitchen-pill" id="kitchenPill" onclick="openDrawer('kitchen')">🧂 家常14样 · 调厨房</div>
     </header>
 
@@ -2150,7 +2150,7 @@ const state = {
     llmProvider: "siliconflow",
     llmKey: "",
     llmBaseUrl: "https://api.deepseek.com",
-    llmModel: "Qwen/Qwen2.5-7B-Instruct",
+    llmModel: "deepseek-ai/DeepSeek-V3",
     ttsMode: "browser",
     ttsVoice: "FunAudioLLM/CosyVoice2-0.5B:anna",
     noiseFloor: 18,
@@ -3283,16 +3283,18 @@ async function askKitchenAIStream(question, dish) {
   const dyn = getDishDynamicScale(dish);
   const myPantryNames = state.pantryIds.map(id => getSeasoningMeta(id).name).join("、");
   const curIdx = state.activeStepIdx[dish.id] || 0;
+  const allStepsText = (dish.steps || []).map((s, i) => `${i + 1}.${s.text}`).join(" ");
   const ctx = [
     `当前菜名：${dish.name}（${state.servings}人份）`,
     `食材：${(dish.ingredients || []).map(i => `${MARKET_META[i.id]?.name.split("（")[0] || i.id}${formatQty(i.id, i.g * dyn.scale)}`).join("、")}`,
     `调料：${(dish.seasonings || []).map(s => `${s.name}${formatSeasoningAmt(s, dish)}`).join("、")}`,
     `防翻车要点：${(dish.failTips || []).join("；")}`,
+    `全部步骤：${allStepsText}`,
     `当前正在做第${curIdx + 1}步：${(dish.steps || [])[curIdx]?.text || ""}`,
     `用户家里现有调料：${myPantryNames}`
   ].join("\n");
 
-  const sysPrompt = "你是站在用户灶台旁边的靠谱中餐大厨搭子。严格遵守：1. 纯口语大白话回答，像打电话一样直接给最紧急动作；2. 总长度控制在2到3句（不超过70字），绝对不要用Markdown、星号或1234列表；3. 严格依据提供的当前菜谱和用户现有调料给替代/救场建议，绝不胡编。";
+  const sysPrompt = "你是站在用户灶台旁边的靠谱中餐大厨搭子。必须严格遵守4条铁律：1. 【同音纠错铁律】用户输入来自嘈杂厨房的语音识别，极易出现同音错字（如把鸡粉识别成积分、收汁识别成手纸/收支、蚝油识别成好油、焯水识别成超水、勾芡识别成沟欠、孜然识别成自然、味精识别成未经）。你必须先结合当前菜谱的食材/调料/步骤，把任何怪词按中文同音或近音自动脑补成最合理的厨房术语再直接回答，绝对禁止纠正错字、禁止反问、禁止和用户杠；2. 【纯口语短答】像打电话一样先给最紧急动作，总长度2到3句（不超过75字），严禁Markdown、星号或1234编号；3. 【不胡编】严格依据当前菜谱回答，推荐替代调料时优先从用户家里现有调料里挑；4. 语气自然干脆，帮用户兜底不慌。";
 
   try {
     const resp = await fetch(url, {
@@ -3364,10 +3366,46 @@ async function askKitchenAIStream(question, dish) {
   }
 }
 
+// 厨房高频 ASR 同音错字自动纠偏词典（先于本地口令与 AI 生效，0ms 纠正“积分→鸡粉 / 手纸→收汁”等常见误识别）
+const KITCHEN_ASR_FIXES = [
+  [/积分|机粉|基粉|极粉|积粉/g, "鸡粉"],
+  [/激精|机精|鸡经/g, "鸡精"],
+  [/未经|为精|卫精|味经/g, "味精"],
+  [/升抽|声抽|圣抽|生丑/g, "生抽"],
+  [/脑抽|劳抽|老丑/g, "老抽"],
+  [/好油|豪油|号油|耗油/g, "蚝油"],
+  [/了酒|聊酒|料就/g, "料酒"],
+  [/电粉|店粉|典粉|淀分/g, "淀粉"],
+  [/手纸|收支|瘦汁|收只/g, "收汁"],
+  [/超水|抄水|炒水/g, "焯水"],
+  [/沟欠|狗欠|勾欠/g, "勾芡"],
+  [/堂色|汤色/g, "糖色"],
+  [/研制|烟制|盐制/g, "腌制"],
+  [/报箱|保香|爆箱/g, "爆香"],
+  [/花油|华油/g, "滑油"],
+  [/豆办酱|斗办酱|豆半酱/g, "豆瓣酱"],
+  [/蒸鱼吃油|蒸鱼池油|蒸鱼尺油|蒸鱼石油/g, "蒸鱼豉油"],
+  [/吃油|尺油/g, "豉油"],
+  [/兵糖|病糖/g, "冰糖"],
+  [/自然粉|自然粒/g, "孜然粉"],
+  [/白胡焦|胡焦粉/g, "胡椒粉"],
+  [/巴角|霸角/g, "八角"],
+  [/贵皮|鬼皮/g, "桂皮"],
+  [/无花肉/g, "五花肉"],
+  [/甘蒸/g, "干蒸"]
+];
+
+function normalizeKitchenAsr(raw) {
+  let out = (raw || "").trim();
+  KITCHEN_ASR_FIXES.forEach(([re, rep]) => { out = out.replace(re, rep); });
+  return out;
+}
+
 async function handleVoiceUtterance(text, sourceTag) {
-  const clean = (text || "").trim();
-  if (!clean) return;
-  VOICE.lastUser = clean;
+  const rawClean = (text || "").trim();
+  if (!rawClean) return;
+  const clean = normalizeKitchenAsr(rawClean);
+  VOICE.lastUser = clean !== rawClean ? `${clean}（原识别：${rawClean}）` : clean;
   updateVoiceUI();
 
   const t0 = performance.now();
@@ -3494,7 +3532,7 @@ window.saveVoiceSettings = () => {
   state.voiceCfg.llmProvider = g("vCfgLlmProvider") || "siliconflow";
   state.voiceCfg.llmKey = g("vCfgLlmKey");
   state.voiceCfg.llmBaseUrl = g("vCfgLlmBase") || "https://api.deepseek.com";
-  state.voiceCfg.llmModel = g("vCfgLlmModel") || (state.voiceCfg.llmProvider === "deepseek" ? "deepseek-chat" : "Qwen/Qwen2.5-7B-Instruct");
+  state.voiceCfg.llmModel = g("vCfgLlmModel") || (state.voiceCfg.llmProvider === "deepseek" ? "deepseek-chat" : "deepseek-ai/DeepSeek-V3");
   state.voiceCfg.ttsMode = g("vCfgTtsMode") || "browser";
   state.voiceCfg.vadMargin = Math.max(6, Math.min(40, parseInt(g("vCfgVadMargin") || "16", 10) || 16));
   saveState();
@@ -4294,17 +4332,22 @@ function renderDrawer() {
             </div>
 
             <div class="cfg-field">
-              <label>🧠 灵活救场大模型（固定口令不走模型，0费用秒回）</label>
-              <select id="vCfgLlmProvider" onchange="const m=document.getElementById('vCfgLlmModel');if(this.value==='deepseek')m.value='deepseek-chat';else if(this.value==='siliconflow')m.value='Qwen/Qwen2.5-7B-Instruct';">
-                <option value="siliconflow" ${c.llmProvider === "siliconflow" ? "selected" : ""}>硅基流动（自动复用上方 Key，支持免费 Qwen2.5-7B / DeepSeek-V3）</option>
-                <option value="deepseek" ${c.llmProvider === "deepseek" ? "selected" : ""}>DeepSeek 官方 API（api.deepseek.com）</option>
+              <label>🧠 灵活救场大模型（强烈推荐 DeepSeek，同音纠错智商在线、绝不犟嘴！）</label>
+              <select id="vCfgLlmProvider" onchange="const m=document.getElementById('vCfgLlmModel');if(this.value==='deepseek')m.value='deepseek-chat';else if(this.value==='siliconflow')m.value='deepseek-ai/DeepSeek-V3';">
+                <option value="siliconflow" ${c.llmProvider === "siliconflow" ? "selected" : ""}>硅基流动（复用上方 Key · 推荐 deepseek-ai/DeepSeek-V3）</option>
+                <option value="deepseek" ${c.llmProvider === "deepseek" ? "selected" : ""}>DeepSeek 官方 API（api.deepseek.com · deepseek-chat）</option>
                 <option value="custom" ${c.llmProvider === "custom" ? "selected" : ""}>自定义 OpenAI 兼容接口</option>
               </select>
             </div>
 
             <div class="cfg-field">
-              <label>模型名称（硅基免费推荐 Qwen/Qwen2.5-7B-Instruct，或填 deepseek-chat）</label>
-              <input id="vCfgLlmModel" type="text" value="${(c.llmModel || "Qwen/Qwen2.5-7B-Instruct").replace(/"/g, "&quot;")}" />
+              <label>模型名称（硅基强烈推荐 deepseek-ai/DeepSeek-V3；官方填 deepseek-chat）</label>
+              <input id="vCfgLlmModel" type="text" value="${(c.llmModel || "deepseek-ai/DeepSeek-V3").replace(/"/g, "&quot;")}" />
+              <div style="display:flex;gap:5px;flex-wrap:wrap;margin-top:5px;">
+                <button type="button" class="btn btn-soft btn-sm" style="font-size:10.5px;padding:3px 7px;" onclick="document.getElementById('vCfgLlmProvider').value='siliconflow';document.getElementById('vCfgLlmModel').value='deepseek-ai/DeepSeek-V3'">🔥 硅基 DeepSeek-V3（推荐）</button>
+                <button type="button" class="btn btn-soft btn-sm" style="font-size:10.5px;padding:3px 7px;" onclick="document.getElementById('vCfgLlmProvider').value='deepseek';document.getElementById('vCfgLlmModel').value='deepseek-chat'">⚡ DeepSeek 官方</button>
+                <button type="button" class="btn btn-ghost btn-sm" style="font-size:10.5px;padding:3px 7px;" onclick="document.getElementById('vCfgLlmProvider').value='siliconflow';document.getElementById('vCfgLlmModel').value='Qwen/Qwen2.5-7B-Instruct'">🆓 免费 7B（较笨）</button>
+              </div>
             </div>
 
             <div class="cfg-field">
